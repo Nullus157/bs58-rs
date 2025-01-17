@@ -351,7 +351,7 @@ impl<'a, I: AsRef<[u8]>> DecodeBuilder<'a, I> {
 /// For `const` compatibility we are restricted to using a concrete input and output type, as
 /// `const` trait implementations and `&mut` are unstable. These methods will eventually be
 /// deprecated once the primary interfaces can be converted into `const fn` directly.
-impl<'a, 'b> DecodeBuilder<'a, &'b [u8]> {
+impl DecodeBuilder<'_, &[u8]> {
     /// Decode into a new array.
     ///
     /// Returns the decoded array as bytes.
@@ -603,8 +603,7 @@ const fn decode_into_const<const N: usize>(input: &[u8], alpha: &Alphabet) -> Re
     Ok(output)
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for Error {}
+impl core::error::Error for Error {}
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
