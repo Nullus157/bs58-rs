@@ -459,7 +459,13 @@ fn decode_check_into(
     use sha2::{Digest, Sha256};
 
     let decoded_len = decode_into(input, output, alpha)?;
-    if decoded_len < CHECKSUM_LEN {
+    // When a version byte is expected it occupies `output[0]`, so it must be
+    // present in addition to the trailing checksum: the payload needs at least
+    // `CHECKSUM_LEN + 1` bytes. Without accounting for it, a value holding only
+    // a checksum (empty payload) would make the version comparison below read a
+    // checksum byte as if it were the version.
+    let min_len = CHECKSUM_LEN + expected_ver.map_or(0, |_| 1);
+    if decoded_len < min_len {
         return Err(Error::NoChecksum);
     }
     let checksum_index = decoded_len - CHECKSUM_LEN;
@@ -505,7 +511,13 @@ fn decode_cb58_into(
     use sha2::{Digest, Sha256};
 
     let decoded_len = decode_into(input, output, alpha)?;
-    if decoded_len < CHECKSUM_LEN {
+    // When a version byte is expected it occupies `output[0]`, so it must be
+    // present in addition to the trailing checksum: the payload needs at least
+    // `CHECKSUM_LEN + 1` bytes. Without accounting for it, a value holding only
+    // a checksum (empty payload) would make the version comparison below read a
+    // checksum byte as if it were the version.
+    let min_len = CHECKSUM_LEN + expected_ver.map_or(0, |_| 1);
+    if decoded_len < min_len {
         return Err(Error::NoChecksum);
     }
     let checksum_index = decoded_len - CHECKSUM_LEN;

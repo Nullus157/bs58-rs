@@ -1,6 +1,6 @@
 mod cases;
 
-#[cfg(feature = "check")]
+#[cfg(any(feature = "check", feature = "cb58"))]
 use assert_matches::assert_matches;
 
 #[test]
@@ -126,6 +126,52 @@ fn test_check_ver_failed() {
 
     assert!(d.is_err());
     assert_matches!(d.unwrap_err(), bs58::decode::Error::InvalidVersion { .. });
+}
+
+#[test]
+#[cfg(feature = "check")]
+fn test_decode_check_version_requires_version_byte() {
+    // "3QJmnh" is the Base58Check encoding of an *empty* payload: it decodes to
+    // just the 4 checksum bytes, with no version byte present. Asking for any
+    // version byte must therefore be rejected rather than reading one of the
+    // checksum bytes as the version. (The first checksum byte here is 93, which
+    // was previously accepted silently.)
+    for ver in 0u8..=255 {
+        assert_matches!(
+            bs58::decode("3QJmnh").with_check(Some(ver)).into_vec(),
+            Err(bs58::decode::Error::NoChecksum),
+            "version {} should be rejected for a payload-less Base58Check value",
+            ver
+        );
+    }
+
+    // Without an expected version the empty payload is still valid.
+    assert_eq!(
+        Vec::<u8>::new(),
+        bs58::decode("3QJmnh").with_check(None).into_vec().unwrap()
+    );
+}
+
+#[test]
+#[cfg(feature = "cb58")]
+fn test_decode_cb58_version_requires_version_byte() {
+    // Same situation for the CB58 checksum variant: an empty payload encodes to
+    // a checksum-only value with no version byte, so requesting a version must
+    // not read a checksum byte as the version.
+    let encoded = bs58::encode(&[]).as_cb58(None).into_string();
+    for ver in 0u8..=255 {
+        assert_matches!(
+            bs58::decode(&encoded).as_cb58(Some(ver)).into_vec(),
+            Err(bs58::decode::Error::NoChecksum),
+            "version {} should be rejected for a payload-less CB58 value",
+            ver
+        );
+    }
+
+    assert_eq!(
+        Vec::<u8>::new(),
+        bs58::decode(&encoded).as_cb58(None).into_vec().unwrap()
+    );
 }
 
 #[test]

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+ * Fix `with_check`/`as_cb58` decoding to reject payload-less values when a version byte is expected, instead of treating a checksum byte as the version
+
 ## 0.5.1 - 2024-03-19
 
  * Make it possible to decode in `const`-context (by @joncinque)
