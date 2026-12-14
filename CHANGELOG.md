@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+ * Make `into_string` and `into_vec` faster by converting four input bytes at a time, about 7 times for 32 bytes and 20 times from 256 bytes (by @Lusitaniae)
+
 ## 0.5.1 - 2024-03-19
 
  * Make it possible to decode in `const`-context (by @joncinque)
