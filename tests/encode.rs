@@ -181,3 +181,91 @@ fn encode_stress_test() {
             .into_string();
     }
 }
+
+/// Deterministic bytes for the inputs that are too long to write out.
+fn pseudo_random_bytes(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 56) as u8
+        })
+        .collect()
+}
+
+/// Encode through `onto` with a fixed buffer, which converts one input byte at a time.
+fn encode_onto_slice(input: &[u8], alpha: &bs58::Alphabet) -> Vec<u8> {
+    let mut output = vec![0; input.len() * 2];
+    let len = bs58::encode(input)
+        .with_alphabet(alpha)
+        .onto(&mut output[..])
+        .unwrap();
+    output.truncate(len);
+    output
+}
+
+/// `into_string` and `into_vec` convert several input bytes at a time. Verify that they agree
+/// with `onto` and with another implementation.
+#[test]
+fn test_encode_owned_matches_onto() {
+    use base58::ToBase58;
+
+    let lengths = (0..=300).chain([511, 512, 513, 1023, 1024, 1025, 4096]);
+    for len in lengths {
+        let zero_counts: &[usize] = if len > 300 {
+            &[0, 3]
+        } else {
+            &[0, 1, 2, 3, 4, 5, len / 2]
+        };
+        for base in [
+            pseudo_random_bytes(len, len as u64),
+            vec![0xff; len],
+            vec![0; len],
+        ] {
+            for &zeros in zero_counts {
+                let mut input = base.clone();
+                input[..zeros.min(len)].fill(0);
+
+                let expected = encode_onto_slice(&input, bs58::Alphabet::DEFAULT);
+                assert_eq!(
+                    expected,
+                    bs58::encode(&input).into_vec(),
+                    "len={len} zeros={zeros}"
+                );
+                assert_eq!(expected, bs58::encode(&input).into_string().into_bytes());
+                assert_eq!(expected, input.to_base58().into_bytes());
+                assert_eq!(input, bs58::decode(&expected).into_vec().unwrap());
+            }
+        }
+    }
+}
+
+/// Verify the owned outputs for another alphabet, and for a checksum.
+#[test]
+fn test_encode_owned_alphabet_and_check() {
+    for len in [0, 7, 8, 9, 32, 64, 65, 300, 1024] {
+        let input = pseudo_random_bytes(len, 58);
+
+        let expected = encode_onto_slice(&input, bs58::Alphabet::RIPPLE);
+        let encode = || bs58::encode(&input).with_alphabet(bs58::Alphabet::RIPPLE);
+        assert_eq!(expected, encode().into_vec(), "len={len}");
+        assert_eq!(expected, encode().into_string().into_bytes());
+
+        #[cfg(feature = "check")]
+        {
+            let mut expected = vec![0; (len + 4) * 2];
+            let written = bs58::encode(&input)
+                .with_check()
+                .onto(&mut expected[..])
+                .unwrap();
+            expected.truncate(written);
+            assert_eq!(expected, bs58::encode(&input).with_check().into_vec());
+            assert_eq!(
+                input,
+                bs58::decode(&expected).with_check(None).into_vec().unwrap()
+            );
+        }
+    }
+}
