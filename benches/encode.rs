@@ -69,6 +69,25 @@ fn bench_encode(c: &mut Criterion) {
         Jdj8rTprjADLM5tox6tHgyj2bm37ECxKevEapzy4nDGmZrzMubp9s58TsV1wk3LUQsRF49\
         L9NzDatxVUetHTjQennpEHEuMTU9D8GM6De44J7Sk5fnJGh614ZtmrYyFcCE3X5mdTwaxA"
     );
+
+    let long = pseudo_random_bytes(4096);
+    for len in [64, 1024, 4096] {
+        let input = &long[..len];
+        group_encode!(c, format!("{len}_bytes"), input => bs58::encode(input).into_string());
+    }
+}
+
+/// Deterministic bytes for the inputs that are too long to write out.
+fn pseudo_random_bytes(len: usize) -> Vec<u8> {
+    let mut state = 58u64;
+    (0..len)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 56) as u8
+        })
+        .collect()
 }
 
 criterion_group!(benches, bench_encode);
