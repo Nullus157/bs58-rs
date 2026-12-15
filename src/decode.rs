@@ -594,9 +594,7 @@ const fn decode_into_const<const N: usize>(input: &[u8], alpha: &Alphabet) -> Re
     let mut i = 0;
     let n = index / 2;
     while i < n {
-        let x = output[i];
-        output[i] = output[index - 1 - i];
-        output[index - 1 - i] = x;
+        output.swap(i, index - 1 - i);
         i += 1;
     }
 
