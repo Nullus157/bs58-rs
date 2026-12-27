@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+ * Decode Base58Check and CB58 into payload-sized buffers without writing the checksum past the returned length.
+
 ## 0.5.1 - 2024-03-19
 
  * Make it possible to decode in `const`-context (by @joncinque)

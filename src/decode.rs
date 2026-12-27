@@ -334,7 +334,7 @@ impl<'a, I: AsRef<[u8]>> DecodeBuilder<'a, I> {
         let max_decoded_len = self.input.as_ref().len();
         match self.check {
             Check::Disabled => output.decode_with(max_decoded_len, |output| {
-                decode_into(self.input.as_ref(), output, self.alpha)
+                decode_into::<0>(self.input.as_ref(), output, self.alpha).map(|(len, _)| len)
             }),
             #[cfg(feature = "check")]
             Check::Enabled(expected_ver) => output.decode_with(max_decoded_len, |output| {
@@ -408,8 +408,15 @@ impl<'a, 'b> DecodeBuilder<'a, &'b [u8]> {
     }
 }
 
-fn decode_into(input: &[u8], output: &mut [u8], alpha: &Alphabet) -> Result<usize> {
-    let mut index = 0;
+fn decode_into<const N: usize>(
+    input: &[u8],
+    output: &mut [u8],
+    alpha: &Alphabet,
+) -> Result<(usize, [u8; N])> {
+    // Digits accumulate least significant byte first, so the final checksum
+    // occupies the first N slots throughout decoding (N = 0 without a check).
+    let mut suffix = [0; N];
+    let mut index: usize = 0;
     let zero = alpha.encode[0];
 
     for (i, c) in input.iter().enumerate() {
@@ -425,28 +432,32 @@ fn decode_into(input: &[u8], output: &mut [u8], alpha: &Alphabet) -> Result<usiz
             });
         }
 
-        for byte in &mut output[..index] {
+        let payload = &mut output[..index.saturating_sub(N)];
+        for byte in suffix.iter_mut().take(index).chain(payload) {
             val += (*byte as usize) * 58;
             *byte = (val & 0xFF) as u8;
             val >>= 8;
         }
 
         while val > 0 {
-            let byte = output.get_mut(index).ok_or(Error::BufferTooSmall)?;
+            let byte = if index < N {
+                &mut suffix[index]
+            } else {
+                output.get_mut(index - N).ok_or(Error::BufferTooSmall)?
+            };
             *byte = (val & 0xFF) as u8;
             index += 1;
             val >>= 8
         }
     }
 
-    for _ in input.iter().take_while(|c| **c == zero) {
-        let byte = output.get_mut(index).ok_or(Error::BufferTooSmall)?;
-        *byte = 0;
-        index += 1;
-    }
-
-    output[..index].reverse();
-    Ok(index)
+    let zeros = input.iter().take_while(|c| **c == zero).count();
+    let len = (index + zeros).saturating_sub(N);
+    let payload = output.get_mut(..len).ok_or(Error::BufferTooSmall)?;
+    payload[index.saturating_sub(N)..].fill(0);
+    payload.reverse();
+    suffix.reverse();
+    Ok((index + zeros, suffix))
 }
 
 #[cfg(feature = "check")]
@@ -458,13 +469,11 @@ fn decode_check_into(
 ) -> Result<usize> {
     use sha2::{Digest, Sha256};
 
-    let decoded_len = decode_into(input, output, alpha)?;
+    let (decoded_len, expected_checksum) = decode_into::<CHECKSUM_LEN>(input, output, alpha)?;
     if decoded_len < CHECKSUM_LEN {
         return Err(Error::NoChecksum);
     }
     let checksum_index = decoded_len - CHECKSUM_LEN;
-
-    let expected_checksum = &output[checksum_index..decoded_len];
 
     let first_hash = Sha256::digest(&output[0..checksum_index]);
     let second_hash = Sha256::digest(first_hash);
@@ -472,6 +481,9 @@ fn decode_check_into(
 
     if checksum == expected_checksum {
         if let Some(ver) = expected_ver {
+            if checksum_index == 0 {
+                return Err(Error::NoChecksum);
+            }
             if output[0] == ver {
                 Ok(checksum_index)
             } else {
@@ -486,11 +498,9 @@ fn decode_check_into(
     } else {
         let mut a: [u8; CHECKSUM_LEN] = Default::default();
         a.copy_from_slice(checksum);
-        let mut b: [u8; CHECKSUM_LEN] = Default::default();
-        b.copy_from_slice(expected_checksum);
         Err(Error::InvalidChecksum {
             checksum: a,
-            expected_checksum: b,
+            expected_checksum,
         })
     }
 }
@@ -504,19 +514,20 @@ fn decode_cb58_into(
 ) -> Result<usize> {
     use sha2::{Digest, Sha256};
 
-    let decoded_len = decode_into(input, output, alpha)?;
+    let (decoded_len, expected_checksum) = decode_into::<CHECKSUM_LEN>(input, output, alpha)?;
     if decoded_len < CHECKSUM_LEN {
         return Err(Error::NoChecksum);
     }
     let checksum_index = decoded_len - CHECKSUM_LEN;
-
-    let expected_checksum = &output[checksum_index..decoded_len];
 
     let hash = Sha256::digest(&output[0..checksum_index]);
     let (_, checksum) = hash.split_at(hash.len() - CHECKSUM_LEN);
 
     if checksum == expected_checksum {
         if let Some(ver) = expected_ver {
+            if checksum_index == 0 {
+                return Err(Error::NoChecksum);
+            }
             if output[0] == ver {
                 Ok(checksum_index)
             } else {
@@ -531,11 +542,9 @@ fn decode_cb58_into(
     } else {
         let mut a: [u8; CHECKSUM_LEN] = Default::default();
         a.copy_from_slice(checksum);
-        let mut b: [u8; CHECKSUM_LEN] = Default::default();
-        b.copy_from_slice(expected_checksum);
         Err(Error::InvalidChecksum {
             checksum: a,
-            expected_checksum: b,
+            expected_checksum,
         })
     }
 }
