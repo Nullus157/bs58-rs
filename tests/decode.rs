@@ -141,3 +141,53 @@ fn no_append() {
     bs58::decode("a").onto(buf.as_mut()).unwrap();
     assert_eq!(b"!ello world", buf.as_ref());
 }
+
+#[cfg(feature = "check")]
+#[test]
+fn check_output_excludes_checksum() {
+    for &(payload, encoded) in cases::CHECK_TEST_CASES {
+        let mut out = vec![0x55; payload.len() + 4];
+        for len in [payload.len(), out.len()] {
+            assert_eq!(
+                bs58::decode(encoded).with_check(None).onto(&mut out[..len]),
+                Ok(payload.len())
+            );
+            assert_eq!(&out[..payload.len()], payload);
+            assert_eq!(&out[payload.len()..], &[0x55; 4]);
+        }
+    }
+}
+
+#[cfg(feature = "cb58")]
+#[test]
+fn cb58_output_excludes_checksum() {
+    let mut out = [0x55; 5];
+    for len in [1, 5] {
+        assert_eq!(
+            bs58::decode("C2EPPJi").as_cb58(None).onto(&mut out[..len]),
+            Ok(1)
+        );
+        assert_eq!(out, [b'a', 0x55, 0x55, 0x55, 0x55]);
+    }
+}
+
+#[cfg(feature = "check")]
+#[test]
+fn check_output_boundaries() {
+    let mut empty = [];
+    assert_eq!(
+        bs58::decode("C2dGTwc").with_check(None).onto(&mut empty),
+        Err(bs58::decode::Error::BufferTooSmall)
+    );
+    assert_eq!(
+        bs58::decode("3QJmnh").with_check(Some(0)).onto(&mut empty),
+        Err(bs58::decode::Error::NoChecksum)
+    );
+    let mut out = [0x55; 3];
+    let encoded = bs58::encode([0, 0, 1]).with_check().into_string();
+    assert_eq!(
+        bs58::decode(encoded).with_check(Some(0)).onto(&mut out),
+        Ok(3)
+    );
+    assert_eq!(out, [0, 0, 1]);
+}
